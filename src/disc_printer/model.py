@@ -6,7 +6,7 @@ from pathlib import Path
 import cairo
 from gi.repository import Pango
 
-from .constants import DEFAULT_INNER_MM, DEFAULT_OUTER_MM
+from .constants import DEFAULT_INNER_MM, DEFAULT_OUTER_MM, DEFAULT_MEDIA, MEDIA_DISC
 
 
 class TextElement:
@@ -109,6 +109,12 @@ class DesignState:
     """Hält den gesamten Designzustand (Hintergrund + Bilder + Text-Elemente)."""
 
     def __init__(self):
+        # Medienmodus: disc (kreisförmig) oder pvc_card (CR80 Rechteck)
+        self.media:      str   = DEFAULT_MEDIA
+        # PVC: welche Tray-Slots das Design erhalten ("both" | "A" | "B")
+        self.pvc_slots:  str   = "both"
+        # PVC: NFC-Antennen-Hilfslinie in der Vorschau
+        self.show_nfc_guide: bool = True
         # Druckbereich in mm: innerhalb von inner_mm und außerhalb von outer_mm
         # wird nichts gedruckt (und die Vorschau verdeckt das Motiv dort).
         self.inner_mm:   float = DEFAULT_INNER_MM
@@ -126,6 +132,10 @@ class DesignState:
         # Selektion
         self.selected_element: TextElement  | None = None
         self.selected_image:   ImageElement | None = None
+
+    @property
+    def is_pvc(self) -> bool:
+        return self.media != MEDIA_DISC
 
     def set_bg_color(self, r: float, g: float, b: float, a: float = 1.0) -> None:
         self.bg_color = (r, g, b, a)

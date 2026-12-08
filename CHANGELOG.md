@@ -7,11 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-12-08
+
+PVC-/NFC-Karten (CR80) neben Disc-Labels: gleiches 120×120-mm-Druckbild und dieselben
+CUPS-Disc-Optionen, Layout für Canon-MP-2-Karten-Tray (u. a. TS705a).
+
 ### Added
-- **README mit Bildschirmfotos:** Hauptfenster oben, neuer Abschnitt
-  „Screenshots“ (Druckbereich mit Foto der bedruckten Disc, Bild- und
-  Textelemente, Zoll-Angaben, die beiden Menüfenster, Japanisch und Deutsch).
-  Die Bilder liegen in `docs/screenshots/` und gehören nicht zum Paket
+- **Medium-Umschalter:** CD/DVD/Blu-ray oder PVC-NFC-Karte (CR80)
+- **Karten-Vorschau** mit abgerundeten Ecken und optionaler NFC-Antennen-Hilfslinie
+  (ISO/IEC 14443-1 Class 1)
+- **Canon-MP-Tray-Layout** (2 Slots) beim Drucken; Slot-Auswahl beide / nur oben / nur unten
+- **Kalibrierungs-Offsets** X/Y in den Einstellungen (`tray_calibration`)
+- Tests für Tray-Geometrie, Dateiformat und Druckraster
+
+### Changed
+- Druckdialog und README erklären den PVC-Ablauf (Tray erst nach Aufforderung einlegen,
+  immer zwei Karten beladen)
 
 ## [0.3.0] – 2026-11-24
 

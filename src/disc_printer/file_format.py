@@ -10,8 +10,9 @@ from gi.repository import Pango
 
 from ._log import log
 from .constants import (
-    DEFAULT_INNER_MM, DEFAULT_OUTER_MM,
-    INNER_MIN_MM, INNER_MAX_MM, OUTER_MIN_MM, OUTER_MAX_MM,
+    DEFAULT_INNER_MM, DEFAULT_OUTER_MM, DEFAULT_MEDIA,
+    INNER_MIN_MM, INNER_MAX_MM, MEDIA_DISC, MEDIA_PVC,
+    OUTER_MIN_MM, OUTER_MAX_MM,
 )
 from .model import DesignState, TextElement, ImageElement
 from .units import clamp
@@ -82,6 +83,9 @@ def save(path: str | Path, state: DesignState) -> None:
     bg_r, bg_g, bg_b, _ = state.bg_color
     design: dict = {
         "version":          FORMAT_VERSION,
+        "media":            state.media,
+        "pvc_slots":        state.pvc_slots,
+        "show_nfc_guide":   state.show_nfc_guide,
         # Innendurchmesser unter dem alten Schlüssel, damit 0.1.x ihn liest
         "hub_size":         state.inner_mm,
         "outer_diameter":   state.outer_mm,
@@ -140,6 +144,11 @@ def load(path: str | Path) -> DesignState:
     bg_r, bg_g, bg_b = _hex_to_rgb(design.get("background_color", "#ffffff"))
 
     state = DesignState()
+    media = design.get("media", DEFAULT_MEDIA)
+    state.media = media if media in (MEDIA_DISC, MEDIA_PVC) else DEFAULT_MEDIA
+    slots = design.get("pvc_slots", "both")
+    state.pvc_slots = slots if slots in ("both", "A", "B") else "both"
+    state.show_nfc_guide = bool(design.get("show_nfc_guide", True))
     # Dateien vor 0.2.0: nur hub_size (50 oder 33), außen immer 118 mm
     state.inner_mm = _diameter(design, "hub_size", DEFAULT_INNER_MM,
                                INNER_MIN_MM, INNER_MAX_MM)
@@ -219,7 +228,8 @@ def load(path: str | Path) -> DesignState:
     n_txt = len(state.elements)
     log.info(
         f"Design loaded: {path} "
-        f"(v{version}, inner={state.inner_mm}mm, outer={state.outer_mm}mm, "
+        f"(v{version}, media={state.media}, "
+        f"inner={state.inner_mm}mm, outer={state.outer_mm}mm, "
         f"{n_img} image(s), {n_txt} text(s))"
     )
     return state

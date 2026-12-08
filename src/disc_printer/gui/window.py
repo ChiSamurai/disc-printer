@@ -16,7 +16,9 @@ from ..constants import (
     APP_ID, PRINT_PX, PRINT_PPM,
     INNER_MIN_MM, INNER_MAX_MM, OUTER_MIN_MM, OUTER_MAX_MM, SLIDER_STEP_MM,
     PRESET_STANDARD, PRESET_FULL, HINT_INNER_MIN_MM, HINT_OUTER_MAX_MM,
+    MEDIA_DISC, MEDIA_PVC,
 )
+from ..tray import TrayCalibration
 from ..history import History, Command
 from ..i18n import _
 from .. import i18n as _i18n
@@ -82,6 +84,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # Anzeige-Einheit (mm/in): Einstellung, nicht Teil des Designs
         unit = _settings.load().get("unit", "mm")
         self._unit = unit if unit in UNITS else "mm"
+        self._tray_cal = _settings.load_tray_calibration()
 
         # Druckerstatus als (Farbe, Text-Funktion): folgt einem Sprachwechsel
         self._led_state: tuple[str, object] = ("gray", lambda: _("Initialisierung …"))
@@ -161,6 +164,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(outer)
 
         outer.append(self._build_printer_frame())
+        outer.append(self._build_media_section())
 
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_vexpand(True)
@@ -169,16 +173,16 @@ class MainWindow(Gtk.ApplicationWindow):
         paned.set_shrink_end_child(False)
         outer.append(paned)
 
-        canvas_frame = Gtk.Frame(label=f"  {_('Disc-Vorschau')}  ")
-        canvas_frame.set_hexpand(True)
-        canvas_frame.set_vexpand(True)
+        self._canvas_frame = Gtk.Frame(label=f"  {_('Disc-Vorschau')}  ")
+        self._canvas_frame.set_hexpand(True)
+        self._canvas_frame.set_vexpand(True)
 
         ci = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         ci.set_margin_top(8)
         ci.set_margin_bottom(8)
         ci.set_margin_start(8)
         ci.set_margin_end(8)
-        canvas_frame.set_child(ci)
+        self._canvas_frame.set_child(ci)
 
         self._canvas = DiscCanvas(
             self._state,
@@ -191,9 +195,13 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         ci.append(self._canvas)
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.append(canvas_frame)
-        left.append(self._build_area_section())
+        left.append(self._canvas_frame)
+        self._area_frame = self._build_area_section()
+        left.append(self._area_frame)
+        self._pvc_frame = self._build_pvc_section()
+        left.append(self._pvc_frame)
         paned.set_start_child(left)
+        self._sync_media_ui()
 
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -316,6 +324,160 @@ class MainWindow(Gtk.ApplicationWindow):
         pbox.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         pbox.append(self._build_lang_selector())
         return frame
+
+    # ── Medium (Disc / PVC-Karte) ─────────────────────────────────────────────
+
+    def _build_media_section(self) -> Gtk.Frame:
+        frame = Gtk.Frame(label=f"  {_('Medium')}  ")
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.set_margin_top(8); box.set_margin_bottom(8)
+        box.set_margin_start(12); box.set_margin_end(12)
+        frame.set_child(box)
+
+        box.append(Gtk.Label(label=_("Bedrucken:"), xalign=0.0))
+        self._media_btns: dict[str, Gtk.ToggleButton] = {}
+        group = None
+        for key, label in (
+            (MEDIA_DISC, _("CD / DVD / Blu-ray")),
+            (MEDIA_PVC, _("PVC-NFC-Karte (CR80)")),
+        ):
+            b = Gtk.ToggleButton(label=label)
+            if group is None:
+                group = b
+            else:
+                b.set_group(group)
+            b.connect("toggled", lambda btn, k=key: self._on_media_toggled(btn, k))
+            box.append(b)
+            self._media_btns[key] = b
+        return frame
+
+    def _build_pvc_section(self) -> Gtk.Frame:
+        frame = Gtk.Frame(label=f"  {_('PVC-Karten-Tray')}  ")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(6); box.set_margin_bottom(8)
+        box.set_margin_start(10); box.set_margin_end(10)
+        frame.set_child(box)
+
+        hint = Gtk.Label(
+            label=_("Canon MP-/Disc-Tray (2× CR80), z. B. PIXMA TS705a mit "
+                    "Amazon-Tray B0DBVNPGJR. Immer beide Slots beladen — "
+                    "leere Taschen werden mit Tinte besprüht."),
+            xalign=0.0, wrap=True,
+        )
+        hint.add_css_class("dim-label")
+        box.append(hint)
+
+        slot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        slot_row.append(Gtk.Label(label=_("Slots:"), xalign=0.0, width_chars=7))
+        self._slot_btns: dict[str, Gtk.ToggleButton] = {}
+        group = None
+        for key, label in (("both", _("Beide")), ("A", _("Nur oben")), ("B", _("Nur unten"))):
+            b = Gtk.ToggleButton(label=label)
+            if group is None:
+                group = b
+            else:
+                b.set_group(group)
+            b.connect("toggled", lambda btn, k=key: self._on_slot_toggled(btn, k))
+            slot_row.append(b)
+            self._slot_btns[key] = b
+        box.append(slot_row)
+
+        self._nfc_check = Gtk.CheckButton(label=_("NFC-Antennen-Hilfslinie anzeigen"))
+        self._nfc_check.connect("toggled", self._on_nfc_guide_toggled)
+        box.append(self._nfc_check)
+
+        cal_lbl = Gtk.Label(label=_("Kalibrierung (mm):"), xalign=0.0)
+        box.append(cal_lbl)
+        cal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cal_row.append(Gtk.Label(label="X", xalign=0.0))
+        self._cal_x = Gtk.SpinButton.new_with_range(-5.0, 5.0, 0.05)
+        self._cal_x.set_digits(2)
+        self._cal_x.set_value(self._tray_cal.dx_mm)
+        self._cal_x.connect("value-changed", self._on_cal_changed)
+        cal_row.append(self._cal_x)
+        cal_row.append(Gtk.Label(label="Y", xalign=0.0))
+        self._cal_y = Gtk.SpinButton.new_with_range(-5.0, 5.0, 0.05)
+        self._cal_y.set_digits(2)
+        self._cal_y.set_value(self._tray_cal.dy_mm)
+        self._cal_y.connect("value-changed", self._on_cal_changed)
+        cal_row.append(self._cal_y)
+        reset = Gtk.Button(label=_("Zurücksetzen"))
+        reset.connect("clicked", self._on_cal_reset)
+        cal_row.append(reset)
+        box.append(cal_row)
+
+        tip = Gtk.Label(
+            label=_("Vor dem ersten PVC-Druck: Testseite auf Normalpapier "
+                    "mit Disc-Tray-Einstellungen (120×120 mm, Feed: CD-DVD, "
+                    "Media: Disc) und Offsets anpassen."),
+            xalign=0.0, wrap=True,
+        )
+        tip.add_css_class("dim-label")
+        box.append(tip)
+        return frame
+
+    def _on_media_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
+        if not btn.get_active():
+            return
+        if self._state.media == key:
+            return
+        before = self._state.media
+        self._state.media = key
+        self._sync_media_ui()
+        self._canvas.refresh()
+        self._history.push(Command(
+            lambda: _("Medium") + ": " + (
+                _("PVC-NFC-Karte") if key == MEDIA_PVC else _("Disc")),
+            lambda m=before: self._apply_media(m),
+            lambda m=key: self._apply_media(m),
+        ))
+
+    def _apply_media(self, key: str) -> None:
+        self._state.media = key
+        self._sync_media_ui()
+        self._canvas.refresh()
+
+    def _on_slot_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
+        if not btn.get_active():
+            return
+        self._state.pvc_slots = key
+
+    def _on_nfc_guide_toggled(self, btn: Gtk.CheckButton) -> None:
+        self._state.show_nfc_guide = btn.get_active()
+        self._canvas.refresh()
+
+    def _on_cal_changed(self, _spin) -> None:
+        self._tray_cal = TrayCalibration(
+            dx_mm=self._cal_x.get_value(),
+            dy_mm=self._cal_y.get_value(),
+        )
+        _settings.save_tray_calibration(self._tray_cal)
+
+    def _on_cal_reset(self, _btn) -> None:
+        self._cal_x.set_value(0.0)
+        self._cal_y.set_value(0.0)
+
+    def _sync_media_ui(self) -> None:
+        """Medien-Toggle, Bereichs-/Tray-Sichtbarkeit und Vorschau-Titel."""
+        media = self._state.media if self._state.media in (MEDIA_DISC, MEDIA_PVC) else MEDIA_DISC
+        for key, btn in getattr(self, "_media_btns", {}).items():
+            btn.set_active(key == media)
+        is_pvc = media == MEDIA_PVC
+        if hasattr(self, "_area_frame"):
+            self._area_frame.set_visible(not is_pvc)
+        if hasattr(self, "_pvc_frame"):
+            self._pvc_frame.set_visible(is_pvc)
+        if hasattr(self, "_canvas_frame"):
+            title = _("Karten-Vorschau") if is_pvc else _("Disc-Vorschau")
+            self._canvas_frame.set_label(f"  {title}  ")
+        if hasattr(self, "_slot_btns"):
+            for key, btn in self._slot_btns.items():
+                btn.set_active(key == self._state.pvc_slots)
+        if hasattr(self, "_nfc_check"):
+            self._nfc_check.set_active(self._state.show_nfc_guide)
+        self.set_title(
+            _("Disc Printer — PVC-NFC") if is_pvc else _("Disc Printer")
+        )
 
     # ── Druckbereich ──────────────────────────────────────────────────────────
 
@@ -983,6 +1145,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._cancel_pending_timers()
 
         s = self._state
+        s.media            = loaded.media
+        s.pvc_slots        = loaded.pvc_slots
+        s.show_nfc_guide   = loaded.show_nfc_guide
         s.inner_mm         = loaded.inner_mm
         s.outer_mm         = loaded.outer_mm
         s.bg_color         = loaded.bg_color
@@ -997,6 +1162,7 @@ class MainWindow(Gtk.ApplicationWindow):
         s.selected_image   = None
 
         self._sync_widgets_from_state()
+        self._sync_media_ui()
         self._history.clear()
         self._clean_fp = self._current_fingerprint()
 
@@ -2256,16 +2422,36 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_error(_("Kein Drucker ausgewählt."))
             return
         p   = self._selected
-        cmd = f"lp -d {p.name} {' '.join(p.lp_options)} <disc.png>"
+        cmd = f"lp -d {p.name} {' '.join(p.lp_options)} <print.png>"
         dlg = Gtk.AlertDialog()
-        dlg.set_message(_("Disc drucken?"))
-        # TRANSLATORS: Print confirmation detail; %(name)s=printer name,
-        # %(px)d=resolution in pixels, %(cmd)s=lp command line
-        dlg.set_detail(
-            _("Drucker:    %(name)s\n"
-              "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
-              "%(cmd)s") % {"name": p.name, "px": PRINT_PX, "cmd": cmd}
-        )
+        if self._state.is_pvc:
+            dlg.set_message(_("PVC-Karten drucken?"))
+            dlg.set_detail(
+                _("Drucker:    %(name)s\n"
+                  "Medium:     PVC CR80 im MP-/Disc-Tray (120×120 mm)\n"
+                  "Slots:      %(slots)s\n"
+                  "Kalibrierung: X=%(dx).2f mm, Y=%(dy).2f mm\n"
+                  "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
+                  "Tray erst einlegen, wenn der Drucker danach fragt.\n"
+                  "Beide Kartentaschen beladen (auch bei einem Motiv).\n\n"
+                  "%(cmd)s") % {
+                    "name": p.name,
+                    "slots": self._state.pvc_slots,
+                    "dx": self._tray_cal.dx_mm,
+                    "dy": self._tray_cal.dy_mm,
+                    "px": PRINT_PX,
+                    "cmd": cmd,
+                }
+            )
+        else:
+            dlg.set_message(_("Disc drucken?"))
+            # TRANSLATORS: Print confirmation detail; %(name)s=printer name,
+            # %(px)d=resolution in pixels, %(cmd)s=lp command line
+            dlg.set_detail(
+                _("Drucker:    %(name)s\n"
+                  "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
+                  "%(cmd)s") % {"name": p.name, "px": PRINT_PX, "cmd": cmd}
+            )
         dlg.set_buttons([_("Abbrechen"), _("Drucken")])
         dlg.set_cancel_button(0)
         dlg.set_default_button(1)
@@ -2285,10 +2471,11 @@ class MainWindow(Gtk.ApplicationWindow):
         st = self._state
         log.info(
             f"Rendering design for print: {PRINT_PX}×{PRINT_PX} px, "
-            f"inner={st.inner_mm:.1f} mm, outer={st.outer_mm:.1f} mm, printer={p.name}"
+            f"media={st.media}, inner={st.inner_mm:.1f} mm, "
+            f"outer={st.outer_mm:.1f} mm, printer={p.name}"
         )
         try:
-            surf = DiscCanvas.render_for_print(st)
+            surf = DiscCanvas.render_for_print(st, self._tray_cal)
         except Exception as e:
             log.error(f"Render error: {e}")
             self._show_error(_("Render-Fehler:\n%s") % e)

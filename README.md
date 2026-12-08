@@ -1,76 +1,24 @@
 # Disc Printer
 
-A universal disc label editor for Linux — design and print CD, DVD, and Blu-ray labels
-directly from a GTK4 application, without proprietary software or manufacturer lock-in.
-
-<p align="center">
-  <img src="docs/screenshots/main-window.png" width="600"
-       alt="Disc Printer main window: printer selection, a disc preview with a test design, and controls for background, image and text elements">
-</p>
+A universal tray-label editor for Linux — design and print **CD / DVD / Blu-ray** labels
+and **CR80 PVC NFC cards** from a GTK4 application, without proprietary software or
+manufacturer lock-in.
 
 Disc Printer detects compatible printers automatically by analysing their installed PPD
 files for disc-tray media support (Canon, Epson, and others); driverless network printers
 without a permanent CUPS queue are additionally detected via IPP (see
 [Driverless printers](#driverless-printers-no-permanent-cups-queue)). The print output is a
-300 DPI PNG of the 120 mm disc, masked to the adjustable print area (inner and outer
-diameter), sent to CUPS via `lp`.
+300 DPI PNG of the **120×120 mm** tray page (disc ring mask, or two CR80 slots for PVC),
+sent to CUPS via `lp`.
 
 ## Who is this for?
 
-Linux users who own a disc-capable printer and want a native, lightweight label editor
-that does not require Wine, a browser, or a cloud subscription. If your printer can print
-directly onto printable CDs/DVDs/Blu-rays and has a CUPS driver installed, Disc Printer
-should work with it.
+Linux users who own a disc-capable printer (or a third-party PVC card tray that replaces
+the multi-purpose / disc tray) and want a native label editor without Wine, a browser, or
+a cloud subscription. Verified path: **Canon PIXMA TS705a** with a Canon-MP-compatible
+2-card PVC tray (e.g. [Amazon B0DBVNPGJR](https://www.amazon.de/dp/B0DBVNPGJR)).
 
-See [Printer Compatibility](#printer-compatibility) for tested models.
-
-## Screenshots
-
-The penguin in the example design is Tux, the Linux mascot, originally drawn by
-Larry Ewing.
-
-<p align="center">
-  <img src="docs/screenshots/print-area-full-face.png" width="380"
-       alt="Preview with the Full face print area preset: inner diameter 33 mm, outer 118 mm">
-  <img src="docs/screenshots/printed-disc.jpg" width="380"
-       alt="Photo of the printed disc lying in the disc tray of a Canon PIXMA TS705a">
-  <br>
-  <em>The preview, and the printed result on a Canon PIXMA TS705a.</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/image-element.png" width="380"
-       alt="An image element selected on the disc, with handles and sliders for opacity, brightness and contrast">
-  <img src="docs/screenshots/text-element.png" width="380"
-       alt="The Edit text window with text, font, size and colour settings">
-  <br>
-  <em>Image elements with their own sliders; text elements are edited in a small window.</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/print-area-inch-hint.png" width="480"
-       alt="Print area shown in inches, with a hint that the values are outside the usual printable area">
-  <br>
-  <em>Measurements in millimetres or inches; a hint appears outside the usual printable area.</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/update-window.png" width="380"
-       alt="The Check for a new version window with the installed version and the command to update the Flatpak">
-  <img src="docs/screenshots/about.png" width="380"
-       alt="The About Disc Printer window with icon, version, licence and repository link">
-  <br>
-  <em>Check for a new version, and About. The app does not go online for this.</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/main-window-ja.png" width="380"
-       alt="Main window with the user interface in Japanese">
-  <img src="docs/screenshots/main-window-de.png" width="380"
-       alt="Main window with the user interface in German">
-  <br>
-  <em>The interface in Japanese and German, two of 34 languages.</em>
-</p>
+See [Printer Compatibility](#printer-compatibility) and [PVC NFC cards](#pvc-nfc-cards).
 
 ## Printer Compatibility
 
@@ -81,9 +29,9 @@ any printer whose CUPS/PPD setup exposes a disc tray should work.
 
 ### Tested & verified
 
-| Printer | Detection | Disc printing | Notes |
-|---|---|---|---|
-| Canon PIXMA TS705a ("TS700 series" in CUPS) | ✅ | ✅ | Multi-purpose tray, full-surface color prints |
+| Printer | Detection | Disc | PVC CR80 (MP tray) | Notes |
+|---|---|---|---|---|
+| Canon PIXMA TS705a ("TS700 series" in CUPS) | ✅ | ✅ | ✅ (geometry) | Same CUPS options for disc and PVC tray |
 
 ### Should work (untested)
 
@@ -108,6 +56,29 @@ Printing to such a printer needs a *temporary* queue, which CUPS creates on dema
 the 2.4.x branch, not yet released). Disc Printer then shows an explanatory message.
 Until a CUPS release with the fix is available, set the printer up as a permanent queue
 (e.g. in your desktop's printer settings); it is then detected and printed to as usual.
+
+## PVC NFC cards
+
+Switch **Medium** to **PVC-NFC-Karte (CR80)**. The editor shows a credit-card canvas
+(85.60×53.98 mm) with an optional ISO/IEC 14443-1 Class 1 antenna guide. On print, the
+design is placed into the measured Canon **MP tray** slots on the same 120×120 mm page
+the disc path already uses:
+
+| Slot | Origin (mm, top-left of page) |
+|---|---|
+| Top (A) | 17.553, 3.818 |
+| Bottom (B) | 17.553, 63.868 |
+
+**Printer settings (unchanged from disc):** paper 120×120 mm / Multi Purpose Tray,
+feed **CD-DVD Tray**, media type **Disc**, scale **100%**. Send the job first; insert the
+PVC tray only when the printer asks. Always load **two** inkjet-printable PVC cards
+(empty pockets get sprayed with ink). Prefer 0.76 mm / 30 mil inkjet stock; put portraits
+and barcodes inside the centred 64×34 mm antenna-free area.
+
+**Calibration:** X/Y offsets (mm) are stored in `~/.config/disc-printer/settings.json`.
+Tray SKUs can differ by ~1 mm — print a paper proof before committing card stock.
+
+Use only **inkjet-printable** PVC; plain PVC rejects ink.
 
 ## Features
 
